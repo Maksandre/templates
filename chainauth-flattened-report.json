@@ -1,0 +1,79 @@
+[
+  {
+    "id": "TOB-RADIUS-1",
+    "description": "Incorrect account assignment in token burning logic. The _update function incorrectly assigns 'address _account = to' instead of 'from' when burning tokens, causing the contract to attempt burning from address(0) instead of the actual token holder.",
+    "severity": "High",
+    "affectedLines": [
+      {"from": 5447, "to": 5451}
+    ],
+    "scenario": "Alice has authentication tokens that grant access to a premium service. The service relies on an admin to manually burn tokens when Alice ends her subscription. When the admin attempts to burn Alice's authentication tokens to revoke access, the burn transaction keeps reverting. This means Alice's authentication tokens remain in their account even after the admin's burn operation, allowing her to continue accessing premium services she should no longer have access to.",
+    "recommendations": "Correct the account assignment in the burning logic in the _update function. Implement comprehensive unit tests that cover all token operations (mint, burn, transfer) with various edge cases, including burning tokens from different accounts and with different token IDs."
+  },
+  {
+    "id": "TOB-RADIUS-2",
+    "description": "Expired token batches not synchronized with ERC1155 balance tracking. The _cleanBatches function removes expired token batches from the custom batch tracking system but fails to update the underlying ERC1155 balance, allowing expired tokens to still be transferred.",
+    "severity": "High",
+    "affectedLines": [
+      {"from": 5330, "to": 5358}
+    ],
+    "scenario": "Alice has 100 authentication tokens with a 60-second expiration time. After the tokens expire, the _cleanBatches function correctly removes the expired token batches, but the underlying ERC1155 balance tracking still shows 100 tokens. Alice can then transfer 50 of these 'expired' tokens to Bob. After the transfer, both Alice and Bob have 50 tokens in their ERC1155 balance, but the batch tracking system shows 0 tokens for both accounts.",
+    "recommendations": "Modify the _cleanBatches function to call the parent contract's burn function when expired tokens are detected, ensuring that both balance tracking systems remain synchronized. Implement comprehensive unit tests that cover all token operations with various expiration scenarios, including edge cases where tokens expire during transfers, and ensure that both balance tracking systems remain consistent throughout all operations."
+  },
+  {
+    "id": "TOB-RADIUS-3",
+    "description": "Missing debt validation in batch transfer function. The _moveBatches function skips expired token batches during transfer but does not verify that the debt variable reaches zero, causing incomplete transfers and data inconsistency between ERC1155 balances and batch arrays.",
+    "severity": "High",
+    "affectedLines": [
+      {"from": 5360, "to": 5395}
+    ],
+    "scenario": "Alice has five authentication tokens, including two expired tokens and three tokens that have not expired yet. Alice attempts to transfer four tokens to Bob. The ERC1155 balance tracking correctly updates to show Alice has one token and Bob has four tokens. However, the batch transfer moves only three non-expired token batches from Alice to Bob, leaving the transfer incomplete. The batch arrays now contain inconsistent data, where Alice's batch array shows fewer tokens than her ERC1155 balance, and Bob's batch array shows fewer tokens than his ERC1155 balance.",
+    "recommendations": "Add a check at the end of the _moveBatches function to verify that debt equals zero, ensuring that the transfer was completed successfully. Implement comprehensive unit tests that cover transfer scenarios with mixed valid and expired tokens, and consider redesigning the transfer logic to properly account for expired tokens during the transfer process."
+  },
+  {
+    "id": "TOB-RADIUS-4",
+    "description": "Missing debt validation in batch burn function. The _destroyBatchBalances function skips expired token batches during burning but does not verify that the debt variable reaches zero, potentially leaving incomplete burns.",
+    "severity": "High",
+    "affectedLines": [
+      {"from": 5297, "to": 5324}
+    ],
+    "scenario": "Alice has five authentication tokens distributed across two batches: Batch A with three tokens (expires at t=100, current time t=50) and Batch B with two tokens (expires at t=200, current time t=50). Time advances to t=150, making Batch A expired. The token burner attempts to burn four of Alice's tokens. The ERC1155 balance tracking correctly updates to show that Alice has one token remaining. However, the batch burn processes only two non-expired tokens from Batch B, leaving the burn incomplete. The batch arrays now contain inconsistent data, where Alice's batch array shows fewer tokens than her ERC1155 balance.",
+    "recommendations": "Add a check at the end of the _destroyBatchBalances function to verify that debt equals zero, ensuring the burn was completed successfully. Implement comprehensive unit tests that cover burn scenarios with mixed valid and expired tokens, and consider redesigning the burn logic to properly account for expired tokens during the burn process."
+  },
+  {
+    "id": "TOB-RADIUS-5",
+    "description": "Unbounded batch array growth causes gas limit exceeded. The contract's batch array management system can cause gas limit issues when users have many token purchases with different expiration times. Functions like balanceOf, _moveBatches, _validBatches, and _insertOrUpdateBatch iterate through arrays that can grow unboundedly.",
+    "severity": "Medium",
+    "affectedLines": [
+      {"from": 5224, "to": 5240},
+      {"from": 5360, "to": 5395},
+      {"from": 5459, "to": 5496},
+      {"from": 5498, "to": 5533}
+    ],
+    "scenario": "Bob intentionally transfers small amounts of tokens with different expiration times to Alice's address 2,000 times, creating 2,000 additional batches in her _batch[alice][tokenId] array. When Alice attempts to transfer her tokens, the _moveBatches function must iterate through all batches to find valid tokens, remove them from Alice's batch array, and add them to the recipient's batch array, consuming excessive gas. The transaction fails due to gas limit, preventing Alice from transferring, burning, or even checking her token balance. This effectively locks Alice's tokens in the contract, making them unusable.",
+    "recommendations": "Implement a maximum batch array size limit and add pagination or batching mechanisms for operations that iterate through large batch arrays. Redesign the token expiration management system to use more efficient data structures that avoid linear iteration and reduce gas consumption for large token holdings."
+  },
+  {
+    "id": "TOB-RADIUS-6",
+    "description": "Inconsistent implementation between blocklist functions and batch versions. The batch functions (addBatchToBlocklist, removeBatchFromBlocklist) lack important validations and event emissions present in their single-account counterparts (addToBlocklist, removeFromBlocklist).",
+    "severity": "Low",
+    "affectedLines": [
+      {"from": 4342, "to": 4354},
+      {"from": 4356, "to": 4362},
+      {"from": 4383, "to": 4389},
+      {"from": 4391, "to": 4397}
+    ],
+    "scenario": "An admin uses addBatchToBlocklist to blocklist multiple accounts, including the zero address. The batch function will successfully blocklist the zero address without any validation, bypassing the security check present in the single-account version. This will break the mint and burn logic since the zero address is used internally for these operations.",
+    "recommendations": "Update the batch functions to include the same validations and event emissions as their single-account counterparts, ensuring consistent behavior across all blocklist operations. Implement comprehensive unit tests that cover all blocklist scenarios and consider creating a shared internal function to avoid code duplication and ensure consistency."
+  },
+  {
+    "id": "TOB-RADIUS-7",
+    "description": "Lifespan validation missing when updating destroyable status. The setCoreMetadata function allows updating the destroyable status without validating whether a lifespan has been set, creating potential inconsistency where a token can be marked as non-destroyable while still having an expiration time configured.",
+    "severity": "Informational",
+    "affectedLines": [
+      {"from": 4958, "to": 4975},
+      {"from": 5397, "to": 5404}
+    ],
+    "scenario": "An admin sets up an authentication token with a 30-day lifespan and destroyable status. Later, the admin decides to make the token non-destroyable by calling setCoreMetadata with _destroyable = false. The token now has an inconsistent state where it has an expiration time but cannot be destroyed. This could lead to confusion in the system logic where non-destroyable tokens can be destroyed through the cleanup mechanisms.",
+    "recommendations": "Add validation in the setCoreMetadata function to check if a lifespan is set when making a token non-destroyable, and either prevent the change or automatically reset the lifespan to zero. Implement comprehensive unit tests that cover metadata update scenarios, and ensure consistency between the destroyable status and lifespan configuration."
+  }
+]
